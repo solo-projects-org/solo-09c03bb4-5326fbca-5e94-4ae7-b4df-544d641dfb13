@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}人工转办单 #{{ handoff.id }}{% endblock %}
+{% block body %}
+<p>
+  <a href="{{ url_for('ocr.ocr_index') }}">← OCR 验收首页</a>
+  ｜ <a href="{{ url_for('ocr.batch_detail', batch_id=handoff.batch_id_real) }}">返回批次 #{{ handoff.batch_id_real }}</a>
+</p>
+<h2>全部转人工复核单 #{{ handoff.id }}
+  {% if handoff.resolved_at %}<span class="badge ok">已处理（{{ handoff.resolved_at }}）</span>
+  {% else %}<span class="badge err">待人工复核</span>{% endif %}
+</h2>
+
+<div class="card">
+  <p style="margin:0 0 10px">
+    批次 #{{ handoff.batch_id_real }}（{{ handoff.batch_name }}）｜
+    创建于 {{ handoff.created_at }}｜共 <strong>{{ items|length }}</strong> 张印张｜
+    {% if handoff.trial_id %}关联阈值试算 #{{ handoff.trial_id }}{% else %}未关联阈值试算{% endif %}
+  </p>
+  {% if not handoff.resolved_at %}
+  <form method="post" action="{{ url_for('ocr.resolve_handoff', handoff_id=handoff.id) }}" class="inline">
+    <button type="submit" class="secondary">标记整单已处理</button>
+  </form>
+  {% endif %}
+  <p class="muted small" style="margin-bottom:0">
+    下表逐张列出 OCR 识别值、所选历史方案的期望页码与阈值判定，供馆员人工核对；
+    人工结论可在线下流程登记，本页保留转办快照。
+  </p>
+</div>
+
+<div class="card">
+<table>
+  <thead><tr>
+    <th>#</th><th>书册</th><th>方案</th><th>印张号</th>
+    <th>正/背扫描号</th><th>OCR 四页（正L/正R/背L/背R）</th>
+    <th>方案四页</th><th>置信（正/背）</th><th>试算判定 / 转办原因</th>
+  </tr></thead>
+  <tbody>
+  {% for it in items %}
+    {% set d = detail_map[it.id] %}
+    {% set ev = d.trial_eval %}
+    <tr class="{{ 'row-accepted-wrong' if ev and ev.wrong else ('row-not-accepted' if ev and not ev.accepted else '') }}">
+      <td>{{ loop.index }}</td>
+      <td class="l">{{ it.book_name }}</td>
+      <td class="code">{{ it.scheme_code }}</td>
+      <td><strong>{{ it.sheet_no }}</strong></td>
+      <td class="code small">{{ d.front_scan_no }} / {{ d.back_scan_no }}</td>
+      <td class="code">{{ d.recognized.fl if d.recognized.fl is not none else '空' }} /
+        {{ d.recognized.fr if d.recognized.fr is not none else '空' }} /
+        {{ d.recognized.bl if d.recognized.bl is not none else '空' }} /
+        {{ d.recognized.br if d.recognized.br is not none else '空' }}</td>
+      <td class="code">{{ d.expected.fl }} / {{ d.expected.fr }} / {{ d.expected.bl }} / {{ d.expected.br }}</td>
+      <td>{{ d.conf.front }} / {{ d.conf.back }}</td>
+      <td class="l small">
+        {% if ev %}
+          {% if ev.wrong %}<span class="badge err">错收</span>
+          {% elif ev.accepted %}<span class="badge ok">接收正确</span>
+          {% else %}<span class="badge info">未接收</span>{% endif %}
+        {% endif %}
+        {{ it.reason }}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

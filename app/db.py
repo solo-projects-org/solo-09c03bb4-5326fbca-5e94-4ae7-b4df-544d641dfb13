@@ -71,6 +71,126 @@ CREATE TABLE IF NOT EXISTS runs (
     optimal_cost INTEGER,
     result_json TEXT NOT NULL
 );
+
+-- ---------------- OCR 页码验收 ----------------
+
+-- 每册选用一个已人工翻检的历史方案作为 OCR 对照（每册至多一个现行对照）。
+-- sheets_json 冻结所选方案的印张/期望页码及正背扫描号映射，
+-- 此后重传拼版表或扫描表都不影响 OCR 核算。
+CREATE TABLE IF NOT EXISTS ocr_ref_schemes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT NOT NULL UNIQUE,
+    book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    book_name TEXT NOT NULL,
+    source_run_id INTEGER REFERENCES runs(id) ON DELETE SET NULL,
+    source_plan_index INTEGER NOT NULL DEFAULT 0,
+    inspected_at TEXT NOT NULL DEFAULT '',
+    sheets_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(book_id)
+);
+
+-- 一次上传校验通过的 OCR 批次（多册）；被整批退回的上传只写 ocr_rejected。
+CREATE TABLE IF NOT EXISTS ocr_batches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    source_kind TEXT NOT NULL DEFAULT 'file',   -- file / paste / sample
+    source_name TEXT NOT NULL DEFAULT '',
+    file_count INTEGER NOT NULL DEFAULT 0,
+    row_count INTEGER NOT NULL,
+    volume_count INTEGER NOT NULL,
+    sheet_count INTEGER NOT NULL,
+    trial_nos_json TEXT NOT NULL DEFAULT '[]',
+    ref_codes_json TEXT NOT NULL DEFAULT '[]'
+);
+
+CREATE TABLE IF NOT EXISTS ocr_batch_rows (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id INTEGER NOT NULL REFERENCES ocr_batches(id) ON DELETE CASCADE,
+    line_no INTEGER NOT NULL,
+    source TEXT NOT NULL DEFAULT '',
+    trial_no TEXT NOT NULL,
+    scheme_code TEXT NOT NULL,
+    side TEXT NOT NULL CHECK(side IN ('front','back')),
+    scan_no TEXT NOT NULL,
+    page_l INTEGER,
+    page_r INTEGER,
+    conf REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ocr_rows_batch ON ocr_batch_rows(batch_id);
+
+-- 按印张装配的观测 + 冻结期望（试算直接读这里，不依赖当前对照/书表）。
+CREATE TABLE IF NOT EXISTS ocr_batch_sheets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id INTEGER NOT NULL REFERENCES ocr_batches(id) ON DELETE CASCADE,
+    ref_id INTEGER,
+    scheme_code TEXT NOT NULL,
+    book_id INTEGER,
+    book_name TEXT NOT NULL,
+    sheet_no INTEGER NOT NULL,
+    front_scan_no TEXT NOT NULL,
+    back_scan_no TEXT NOT NULL,
+    front_l INTEGER,
+    front_r INTEGER,
+    front_conf REAL NOT NULL,
+    back_l INTEGER,
+    back_r INTEGER,
+    back_conf REAL NOT NULL,
+    exp_fl INTEGER NOT NULL,
+    exp_fr INTEGER NOT NULL,
+    exp_bl INTEGER NOT NULL,
+    exp_br INTEGER NOT NULL,
+    UNIQUE(batch_id, scheme_code, sheet_no)
+);
+CREATE INDEX IF NOT EXISTS idx_ocr_sheets_batch ON ocr_batch_sheets(batch_id);
+
+-- 被整批退回的上传留痕（不产生可用批次，上一批不受影响）。
+CREATE TABLE IF NOT EXISTS ocr_rejected (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    source_kind TEXT NOT NULL DEFAULT 'file',
+    source_name TEXT NOT NULL DEFAULT '',
+    error_summary TEXT NOT NULL,
+    errors_json TEXT NOT NULL DEFAULT '[]'
+);
+
+-- 一次阈值寻优试算（馆员可换错收上限反复试，结果随批次永久保存）。
+CREATE TABLE IF NOT EXISTS ocr_trials (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id INTEGER NOT NULL REFERENCES ocr_batches(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    max_wrong INTEGER NOT NULL,
+    front_threshold REAL,
+    back_threshold REAL,
+    accepted_count INTEGER,
+    wrong_count INTEGER,
+    feasible INTEGER NOT NULL DEFAULT 1,
+    result_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ocr_trials_batch ON ocr_trials(batch_id);
+
+-- 全部转人工的转办单与逐张明细。
+CREATE TABLE IF NOT EXISTS ocr_handoffs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id INTEGER NOT NULL REFERENCES ocr_batches(id) ON DELETE CASCADE,
+    trial_id INTEGER REFERENCES ocr_trials(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    resolved_at TEXT,
+    scope TEXT NOT NULL DEFAULT 'all',
+    note TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS ocr_manual_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    handoff_id INTEGER NOT NULL REFERENCES ocr_handoffs(id) ON DELETE CASCADE,
+    batch_sheet_id INTEGER,
+    scheme_code TEXT NOT NULL,
+    book_name TEXT NOT NULL,
+    sheet_no INTEGER NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    detail_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_ocr_items_handoff ON ocr_manual_items(handoff_id);
 """
 
 

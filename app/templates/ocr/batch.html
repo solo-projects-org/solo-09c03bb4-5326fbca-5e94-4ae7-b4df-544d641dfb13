@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+{% block title %}OCR 批次 #{{ batch.id }}{% endblock %}
+{% block body %}
+<p><a href="{{ url_for('ocr.ocr_index') }}">← 返回 OCR 验收首页</a></p>
+<h2>OCR 批次 #{{ batch.id }}
+  <span class="muted small">{{ batch.created_at }} ｜ 来源：{{ batch.source_name }}</span>
+</h2>
+
+<div class="card">
+  <p style="margin:0 0 8px">
+    <span class="badge info">{{ batch.row_count }} 行 OCR</span>
+    <span class="badge info">{{ batch.volume_count }} 个方案/册</span>
+    <span class="badge info">{{ batch.sheet_count }} 张印张</span>
+    {% for c in ref_codes %}<span class="pill">方案 {{ c }}</span>{% endfor %}
+    {% for t in trial_nos %}<span class="pill">试算号 {{ t }}</span>{% endfor %}
+  </p>
+  <p class="muted small" style="margin:0">
+    整批校验已通过（无缺行、无同面重复、全部与所选方案对得上）。
+    本页所有试算都只使用本批次保存的样本与冻结方案页码；换传新批次不影响这里的结果。
+  </p>
+</div>
+
+<div class="card">
+  <form method="post" action="{{ url_for('ocr.run_trial', batch_id=batch.id) }}"
+        style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap">
+    <div>
+      <label for="max_wrong">错收张数上限 L</label><br>
+      <input type="number" id="max_wrong" name="max_wrong" min="0" step="1" value="0"
+             style="width:110px" required>
+    </div>
+    <button type="submit">寻找接收最多的阈值对</button>
+    <span class="muted small" style="max-width:560px">
+      系统在正/背置信分的全部候选阈值组合中，找出<strong>错收 ≤ L 且接收张数最多</strong>的一对
+      （正面阈值 τ₁、背面阈值 τ₂）。并列时取错收更少、阈值更严格的组合。
+      可反复修改 L 试算；每次结果都保存在下方历史中。
+    </span>
+  </form>
+
+  {% if trials %}
+  <table style="margin-top:14px">
+    <thead><tr><th>试算</th><th>时间</th><th>上限 L</th><th>正面阈值</th><th>背面阈值</th>
+      <th>接收</th><th>错收</th><th>状态</th><th>查看</th></tr></thead>
+    <tbody>
+    {% for t in trials %}
+      <tr class="{{ 'bad' if trial and t.id == trial.id else '' }}">
+        <td>#{{ t.id }}</td><td class="small">{{ t.created_at }}</td><td>{{ t.max_wrong }}</td>
+        <td class="thresh">{{ '—' if t.front_threshold is none else t.front_threshold }}</td>
+        <td class="thresh">{{ '—' if t.back_threshold is none else t.back_threshold }}</td>
+        <td>{{ t.accepted_count if t.accepted_count is not none else '—' }}</td>
+        <td>{{ t.wrong_count if t.wrong_count is not none else '—' }}</td>
+        <td>{% if t.feasible %}<span class="badge ok">可行</span>{% else %}<span class="badge err">无满足对</span>{% endif %}</td>
+        <td><a class="btn secondary" href="{{ url_for('ocr.batch_detail', batch_id=batch.id, trial=t.id) }}">查看</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</div>
+
+{% if result %}
+  {% if not result.feasible %}
+  <div class="card">
+    <span class="badge err">没有满足上限的阈值对</span>
+    <p style="margin:8px 0 0">{{ result.message }}</p>
+    <p class="muted small">可增大错收上限后重新试算，或把整批转人工。</p>
+  </div>
+  {% else %}
+  <div class="card">
+    <h3 style="margin-top:0">本次最优阈值对（试算 #{{ trial.id }} ｜ 上限 L={{ result.max_wrong }}）</h3>
+    <p style="margin:6px 0 12px">
+      <span class="stat"><span class="num thresh">{{ result.chosen.front_threshold }}</span><span class="lbl">正面置信阈值 τ₁</span></span>
+      <span class="stat"><span class="num thresh">{{ result.chosen.back_threshold }}</span><span class="lbl">背面置信阈值 τ₂</span></span>
+      <span class="stat good"><span class="num">{{ result.accepted_count }}</span><span class="lbl">接收整张（共 {{ result.sheet_total }} 张）</span></span>
+      <span class="stat {{ 'bad' if result.wrong_count else 'good' }}"><span class="num">{{ result.wrong_count }}</span><span class="lbl">错收张数（上限 {{ result.max_wrong }}）</span></span>
+      <span class="stat"><span class="num">{{ result.not_accepted_count }}</span><span class="lbl">未接收（转复核/拒收）</span></span>
+    </p>
+    <p class="muted small">接收条件：正、背两面置信均达到各自阈值，且四个页码全部识别齐全；
+      接收后任一页码与所选方案不符即记一次错收（按印张计）。</p>
+
+    <h3>错收的书册和印张号（{{ result.wrong_sheets|length }} 张）</h3>
+    {% if result.wrong_sheets %}
+    <table>
+      <thead><tr><th>书册</th><th>方案序号</th><th>印张号</th>
+        <th>识别 正左/正右/背左/背右</th><th>方案期望 正左/正右/背左/背右</th>
+        <th>置信 正/背</th><th>不符项</th></tr></thead>
+      <tbody>
+      {% for w in result.wrong_sheets %}
+        <tr class="row-accepted-wrong">
+          <td class="l">{{ w.book_name }}</td>
+          <td class="code">{{ w.scheme_code }}</td>
+          <td><strong>{{ w.sheet_no }}</strong></td>
+          <td class="code">{{ w.recognized.fl }} / {{ w.recognized.fr }} / {{ w.recognized.bl }} / {{ w.recognized.br }}</td>
+          <td class="code">{{ w.expected.fl }} / {{ w.expected.fr }} / {{ w.expected.bl }} / {{ w.expected.br }}</td>
+          <td>{{ w.front_conf }} / {{ w.back_conf }}</td>
+          <td class="l small" style="color:var(--err)">{{ w.mismatches|join('；') }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p><span class="badge ok">零错收</span> 在该上限下找到的阈值对接收的印张页码全部与方案一致。</p>
+    {% endif %}
+
+    <h3>全部印张逐张判定（按所选阈值）</h3>
+    <table>
+      <thead><tr>
+        <th>书册 / 印张</th><th>正面扫描号</th><th>正识别页</th><th>正置信(过阈)</th>
+        <th>背面扫描号</th><th>背识别页</th><th>背置信(过阈)</th>
+        <th>方案四页</th><th>判定</th><th>原因</th>
+      </tr></thead>
+      <tbody>
+      {% for ev in result.sheet_evals %}
+        {% set sr = sheet_rows[ev.index] %}
+        <tr class="{{ 'row-accepted-wrong' if ev.wrong else ('row-not-accepted' if not ev.accepted else '') }}">
+          <td class="l small">{{ ev.book_name }}<br><span class="code">{{ ev.scheme_code }} #{{ ev.sheet_no }}</span></td>
+          <td class="code">{{ ev.front_scan_no }}</td>
+          <td class="code">{{ sr.front_l if sr.front_l is not none else '—' }}/{{ sr.front_r if sr.front_r is not none else '—' }}</td>
+          <td>{{ sr.front_conf }} {% if ev.pass_front %}<span class="badge ok">✓</span>{% else %}<span class="badge err">✗</span>{% endif %}</td>
+          <td class="code">{{ ev.back_scan_no }}</td>
+          <td class="code">{{ sr.back_l if sr.back_l is not none else '—' }}/{{ sr.back_r if sr.back_r is not none else '—' }}</td>
+          <td>{{ sr.back_conf }} {% if ev.pass_back %}<span class="badge ok">✓</span>{% else %}<span class="badge err">✗</span>{% endif %}</td>
+          <td class="code small">{{ sr.exp_fl }}/{{ sr.exp_fr }}/{{ sr.exp_bl }}/{{ sr.exp_br }}</td>
+          <td>
+            {% if ev.wrong %}<span class="badge err">错收</span>
+            {% elif ev.accepted %}<span class="badge ok">接收正确</span>
+            {% else %}<span class="badge info">未接收</span>{% endif %}
+          </td>
+          <td class="l small">{{ ev.reasons|join('；') or '—' }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+
+    <details style="margin-top:14px">
+      <summary class="muted small">候选阈值组合排行（共 {{ result.candidate_total }} 个组合，展示前 {{ result.candidates|length }} 个）</summary>
+      <table style="margin-top:8px">
+        <thead><tr><th>正面阈值</th><th>背面阈值</th><th>接收</th><th>错收</th><th>满足 L={{ result.max_wrong }}</th><th>是否选中</th></tr></thead>
+        <tbody>
+        {% for c in result.candidates %}
+          <tr class="{{ 'bad' if result.chosen.front_threshold == c.front and result.chosen.back_threshold == c.back else '' }}">
+            <td class="thresh">{{ c.front }}</td><td class="thresh">{{ c.back }}</td>
+            <td>{{ c.accepted }}</td><td>{{ c.wrong }}</td>
+            <td>{% if c.feasible %}<span class="badge ok">是</span>{% else %}<span class="badge err">否</span>{% endif %}</td>
+            <td>{% if result.chosen.front_threshold == c.front and result.chosen.back_threshold == c.back %}<span class="badge info">选中</span>{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </details>
+
+    <div style="margin-top:16px; border-top:1px dashed var(--line); padding-top:12px">
+      <form method="post" action="{{ url_for('ocr.create_handoff', batch_id=batch.id) }}" class="inline"
+            onsubmit="return confirm('将本批全部 {{ batch.sheet_count }} 张印张转入人工复核？');">
+        <input type="hidden" name="trial_id" value="{{ trial.id }}">
+        <button type="submit" class="danger">全部转人工复核（{{ batch.sheet_count }} 张）</button>
+      </form>
+      <span class="muted small">不依赖阈值结果：整批每张印张（含接收、错收、未接收）都进入人工队列，附 OCR 与方案对照。</span>
+    </div>
+  </div>
+  {% endif %}
+{% else %}
+<div class="card">
+  <p>本批次尚未试算。请在上方输入错收张数上限并开始寻优。</p>
+  <form method="post" action="{{ url_for('ocr.create_handoff', batch_id=batch.id) }}" class="inline">
+    <button type="submit" class="danger">全部转人工复核（{{ batch.sheet_count }} 张）</button>
+  </form>
+</div>
+{% endif %}
+
+{% if handoffs %}
+<h2>本批转办记录</h2>
+<div class="card">
+<table>
+  <thead><tr><th>转办单</th><th>创建时间</th><th>关联试算</th><th>状态</th><th>操作</th></tr></thead>
+  <tbody>
+  {% for h in handoffs %}
+    <tr>
+      <td>#{{ h.id }}</td><td class="small">{{ h.created_at }}</td>
+      <td>{% if h.trial_id %}#{{ h.trial_id }}{% else %}—{% endif %}</td>
+      <td>{% if h.resolved_at %}<span class="badge ok">已处理</span>{% else %}<span class="badge err">待复核</span>{% endif %}</td>
+      <td><a class="btn secondary" href="{{ url_for('ocr.handoff_detail', handoff_id=h.id) }}">查看人工队列</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+
+<details class="card">
+  <summary class="muted small">查看本批全部 {{ batch_rows|length }} 行原始 OCR 记录</summary>
+  <table style="margin-top:8px">
+    <thead><tr><th>行</th><th>来源文件</th><th>试算号</th><th>方案</th><th>正背</th><th>扫描号</th>
+      <th>左页码</th><th>右页码</th><th>置信分</th></tr></thead>
+    <tbody>
+    {% for r in batch_rows %}
+      <tr>
+        <td>{{ r.line_no }}</td><td class="small">{{ r.source or '—' }}</td>
+        <td class="code">{{ r.trial_no }}</td><td class="code">{{ r.scheme_code }}</td>
+        <td>{{ '正面' if r.side == 'front' else '背面' }}</td>
+        <td class="code">{{ r.scan_no }}</td>
+        <td>{{ r.page_l if r.page_l is not none else '空' }}</td>
+        <td>{{ r.page_r if r.page_r is not none else '空' }}</td>
+        <td>{{ r.conf }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</details>
+{% endblock %}

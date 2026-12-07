@@ -30,7 +30,12 @@
 
 {% for plan in result.plans %}
 <div class="plan">
-  <h3>方案 {{ loop.index }}（总倒转 {{ plan.total_cost }} 次）</h3>
+  <h3>方案 {{ loop.index }}（总倒转 {{ plan.total_cost }} 次）
+    <a class="btn secondary" style="float:right; font-size:12.5px; padding:4px 12px"
+       href="{{ url_for('ocr.ocr_index', book_id=book.id, run_id=run.id, plan=loop.index0) }}#plan-{{ book.id }}-{{ run.id }}-{{ loop.index0 }}">
+      登记为 OCR 页码验收对照方案
+    </a>
+  </h3>
   <p>
     <span class="badge info">正面：{{ plan.front.action }}</span>
     <span class="badge info" style="margin-left:8px">背面：{{ plan.back.action }}</span>

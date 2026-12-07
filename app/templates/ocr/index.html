@@ -1,0 +1,201 @@
+{% extends "base.html" %}
+{% block title %}OCR 页码验收{% endblock %}
+{% block body %}
+<h2>OCR 页码验收（多册批次）</h2>
+<p class="muted">
+  上传一批多册 OCR 结果 CSV，每行含 <span class="code">试算号、方案序号、正背面、扫描号、识别左/右页码、置信分(0–1)</span>，
+  未辨页码留空。每册对照一个已人工翻检的历史方案，按所选方案冻结的印张与页码核算；
+  整批缺行、同面重复或与方案对不上即退回整批，<strong>上一批仍可试算</strong>。
+</p>
+
+<div class="card">
+  <h3>1. 上传 OCR 结果批次</h3>
+  <form method="post" action="{{ url_for('ocr.upload_batch') }}" enctype="multipart/form-data">
+    <input type="file" name="ocr_csv" accept=".csv,text/csv" multiple>
+    <button type="submit">校验并整批导入</button>
+    <span class="muted small">可一次选多个 CSV（同一批多册）；也可只在下方粘贴。</span>
+    <details style="margin-top:8px">
+      <summary class="muted small">或粘贴 CSV 文本</summary>
+      <textarea name="paste_ocr" rows="6" placeholder="试算号,方案序号,正背面,扫描号,识别左页码,识别右页码,置信分&#10;OCR-T1,OCR-A,正面,F1,24,1,0.99"></textarea>
+      <button type="submit" class="secondary">提交粘贴内容</button>
+    </details>
+  </form>
+  <div style="margin-top:12px; border-top:1px dashed var(--line); padding-top:10px">
+    <form method="post" action="{{ url_for('ocr.load_sample') }}" class="inline">
+      <button type="submit" class="secondary">一键载入多册试跑样例（2 册 / 11 印张）</button>
+    </form>
+    <a class="btn secondary" href="{{ url_for('ocr.sample_csv') }}">下载样例 CSV</a>
+    <span class="muted small">样例会自动建好两册历史方案与对照序号 <span class="code">OCR-A</span> / <span class="code">OCR-B</span>，并完成一次零错收试算。</span>
+  </div>
+  <details style="margin-top:10px">
+    <summary class="muted small">CSV 列格式与校验规则</summary>
+    <table style="margin-top:8px">
+      <thead><tr><th>列</th><th>必填</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td class="code">试算号</td><td>是</td><td>OCR 上报的试算/批次编号，原样保存并可在明细中查看</td></tr>
+        <tr><td class="code">方案序号</td><td>是</td><td>须与下方登记的对照方案序号一致（如 OCR-A）</td></tr>
+        <tr><td class="code">正背面</td><td>是</td><td>正面/背面（也接受 front/back、正/背）</td></tr>
+        <tr><td class="code">扫描号</td><td>是</td><td>须属于所选历史方案该侧的扫描号</td></tr>
+        <tr><td class="code">识别左页码 / 识别右页码</td><td>否</td><td>整数；未辨留空。也支持合并列“识别的左右页码”（如 32,1）</td></tr>
+        <tr><td class="code">置信分</td><td>是</td><td>0 到 1 的小数</td></tr>
+      </tbody>
+    </table>
+    <p class="muted small" style="margin-bottom:0">
+      校验键为（方案序号, 正背面, 扫描号）：每个方案的每张印张恰有正、背两行；
+      少行、重复行、未知方案/扫描号都会导致整批退回。
+    </p>
+  </details>
+</div>
+
+<h2>2. 已上传批次（每次阈值试算只使用对应批次的样本）</h2>
+<div class="card">
+{% if batches %}
+<table>
+  <thead><tr><th>批次</th><th>导入时间</th><th>来源</th><th>OCR 行</th><th>册数</th><th>印张</th>
+    <th>最近试算（上限→接收/错收）</th><th>操作</th></tr></thead>
+  <tbody>
+  {% for b in batches %}
+    {% set t = trial_map.get(b.id) %}
+    <tr>
+      <td>#{{ b.id }}</td>
+      <td class="small">{{ b.created_at }}</td>
+      <td class="l small">{{ b.source_name }}<br><span class="muted">{{ b.source_kind }}{% if b.file_count %} · {{ b.file_count }} 个文件{% endif %}</span></td>
+      <td>{{ b.row_count }}</td>
+      <td>{{ b.volume_count }}</td>
+      <td>{{ b.sheet_count }}</td>
+      <td>
+        {% if t and t.feasible %}
+          <span class="badge info">上限 {{ t.max_wrong }}</span>
+          <span class="badge ok">接收 {{ t.accepted_count }}</span>
+          <span class="badge {{ 'err' if t.wrong_count else 'ok' }}">错收 {{ t.wrong_count }}</span>
+        {% elif t %}
+          <span class="badge err">上限 {{ t.max_wrong }} 无可行对</span>
+        {% else %}<span class="muted small">未试算</span>{% endif %}
+      </td>
+      <td><a class="btn" href="{{ url_for('ocr.batch_detail', batch_id=b.id) }}">打开/试算</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">还没有有效批次。可点“一键载入多册试跑样例”，或上传自己的 OCR CSV。</p>
+{% endif %}
+</div>
+
+{% if rejected %}
+<h2>最近退回的上传（整批未入库，不影响历史批次）</h2>
+<div class="card">
+<table>
+  <thead><tr><th>时间</th><th>来源</th><th>问题摘要</th></tr></thead>
+  <tbody>
+  {% for r in rejected %}
+    <tr><td class="small">{{ r.created_at }}</td><td class="l small">{{ r.source_name }}</td>
+        <td class="l small" style="color:var(--err)">{{ r.error_summary }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+
+<h2 id="schemes">3. OCR 对照方案（每册一个已翻检的历史方案）</h2>
+<div class="card">
+  <p class="muted small">
+    从既有“倒序校正台”的可行试算结果中，选择馆员已人工翻检的具体方案登记为对照。
+    登记时冻结该方案的印张与正背扫描号→页码映射；即使后来重传拼版表或扫描表，
+    OCR 验收仍照所选方案核算。同一册重新登记会替换现行对照，已上传批次保留各自快照。
+  </p>
+  {% if refs %}
+  <table>
+    <thead><tr><th>方案序号（CSV 用）</th><th>书册</th><th>来源试算/方案</th><th>印张数</th>
+      <th>翻检登记时间</th><th>操作</th></tr></thead>
+    <tbody>
+    {% for rv in refs %}
+      <tr>
+        <td class="code"><strong>{{ rv.row.code }}</strong></td>
+        <td class="l">{{ rv.row.book_name }} <span class="muted small">#{{ rv.row.book_id }}</span></td>
+        <td class="small">试算 #{{ rv.row.source_run_id }} 第 {{ rv.row.source_plan_index + 1 }} 个方案</td>
+        <td>{{ rv.sheet_count }}</td>
+        <td class="small">{{ rv.row.inspected_at or rv.row.created_at }}</td>
+        <td>
+          <form method="post" action="{{ url_for('ocr.delete_scheme', ref_id=rv.row.id) }}" class="inline"
+                onsubmit="return confirm('删除对照方案 {{ rv.row.code }}？已上传批次的冻结核算不受影响。');">
+            <button type="submit" class="danger">删除</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">尚未登记任何对照方案。请在下方把一个已翻检的历史试算方案登记为对照。</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h3>从历史试算登记对照方案</h3>
+  {% if selectable %}
+  {% for group in selectable %}
+    <h3 style="margin-top:14px">《{{ group.book.name }}》 <span class="muted small">#{{ group.book.id }} · {{ group.runs|length }} 次可行试算</span></h3>
+    <table>
+      <thead><tr><th>试算</th><th>时间</th><th>方案</th><th>总倒转</th><th>印张</th><th>方案序号（可改）</th><th>翻检确认</th><th></th></tr></thead>
+      <tbody>
+      {% for run_group in group.runs %}
+        {% for p in run_group.plans %}
+        <tr class="{{ 'bad' if prefill_book == group.book.id and prefill_run == run_group.run.id and prefill_plan == p.index else '' }}"
+            id="plan-{{ group.book.id }}-{{ run_group.run.id }}-{{ p.index }}">
+          <td>#{{ run_group.run.id }}</td>
+          <td class="small">{{ run_group.run.created_at }}</td>
+          <td>方案 {{ p.index + 1 }}</td>
+          <td>{{ p.total_cost if p.total_cost is not none else '—' }}</td>
+          <td>{{ p.sheet_count }}</td>
+          <td>
+            <form method="post" action="{{ url_for('ocr.register_scheme') }}" class="inline"
+                  style="display:flex; gap:6px; align-items:center; flex-wrap:wrap">
+              <input type="hidden" name="book_id" value="{{ group.book.id }}">
+              <input type="hidden" name="run_id" value="{{ run_group.run.id }}">
+              <input type="hidden" name="plan_index" value="{{ p.index }}">
+              <input type="text" name="scheme_code" size="18" required
+                     value="S{{ group.book.id }}-R{{ run_group.run.id }}-P{{ p.index + 1 }}">
+              <label class="small" style="font-weight:400; white-space:nowrap">
+                <input type="checkbox" name="inspected" value="1" required> 我已人工翻检
+              </label>
+              <button type="submit">登记为对照</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      {% endfor %}
+      </tbody>
+    </table>
+  {% endfor %}
+  {% else %}
+  <p class="muted">还没有可行的历史试算方案。请先在
+    <a href="{{ url_for('index') }}">倒序校正台</a> 导入书册资料并完成一次试算。
+    也可直接点上方“一键载入多册试跑样例”自动准备。</p>
+  {% endif %}
+</div>
+
+<h2>4. 人工转办记录</h2>
+<div class="card">
+{% if handoffs %}
+<table>
+  <thead><tr><th>转办单</th><th>批次</th><th>创建时间</th><th>张数</th><th>状态</th><th>操作</th></tr></thead>
+  <tbody>
+  {% for h in handoffs %}
+    <tr>
+      <td>#{{ h.id }}</td>
+      <td class="l small">#{{ h.batch_id }} {{ h.batch_name }}</td>
+      <td class="small">{{ h.created_at }}</td>
+      <td>{{ h.item_count }}</td>
+      <td>{% if h.resolved_at %}<span class="badge ok">已处理 {{ h.resolved_at }}</span>
+          {% else %}<span class="badge err">待人工复核</span>{% endif %}</td>
+      <td><a class="btn secondary" href="{{ url_for('ocr.handoff_detail', handoff_id=h.id) }}">查看队列</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">暂无转办记录。在批次试算结果页可点“全部转人工复核”。</p>
+{% endif %}
+</div>
+{% endblock %}

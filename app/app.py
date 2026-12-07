@@ -7,6 +7,7 @@ from flask import (Flask, abort, flash, redirect, render_template, request,
                    url_for)
 
 from . import csvio, db
+from .ocr_routes import ocr_bp
 from .solver import ScanRow, check_confirmations_feasible, solve
 
 
@@ -14,6 +15,7 @@ def create_app() -> Flask:
     app = Flask(__name__)
     app.config["SECRET_KEY"] = "foldout-dev-key-change-in-production"
     app.teardown_appcontext(db.close_db)
+    app.register_blueprint(ocr_bp)
 
     with app.app_context():
         db.init_db()
