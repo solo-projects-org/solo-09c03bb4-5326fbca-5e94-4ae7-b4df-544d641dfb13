@@ -1,0 +1,14 @@
+services:
+  web:
+    build: .
+    image: foldout-corrector
+    container_name: foldout-corrector
+    environment:
+      # 启动时自动载入一册试跑样例（库内已有书册时自动跳过）
+      SEED_SAMPLE: "1"
+      FOLDOUT_DB: /app/data/foldout.db
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped

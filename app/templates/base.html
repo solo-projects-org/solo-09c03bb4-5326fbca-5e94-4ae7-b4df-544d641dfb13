@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}折页书倒序校正{% endblock %}</title>
+<style>
+  :root { --line:#d7d7dd; --bg:#f6f6f9; --accent:#2b4f8a; --ok:#1c6b3c; --err:#a02424; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "Noto Sans CJK SC","PingFang SC","Microsoft YaHei",sans-serif;
+         background:var(--bg); color:#1d1d22; line-height:1.55; }
+  header { background:var(--accent); color:#fff; padding:14px 24px; }
+  header a { color:#fff; text-decoration:none; }
+  main { max-width:1180px; margin:0 auto; padding:20px 24px 60px; }
+  h1 { font-size:20px; margin:0; }
+  h2 { font-size:17px; margin:28px 0 10px; border-left:4px solid var(--accent); padding-left:8px; }
+  h3 { font-size:15px; margin:18px 0 8px; }
+  table { border-collapse:collapse; width:100%; background:#fff; font-size:13.5px; }
+  th, td { border:1px solid var(--line); padding:6px 9px; text-align:center; }
+  th { background:#eef1f7; }
+  td.l, td.r { text-align:left; }
+  .muted { color:#666; font-size:12.5px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:8px; padding:16px 18px; margin-bottom:16px; }
+  .flash { padding:10px 14px; border-radius:6px; margin:10px 0; font-size:14px; }
+  .flash.ok { background:#e6f4ea; color:var(--ok); border:1px solid #b6dcc3; }
+  .flash.error { background:#fbeaea; color:var(--err); border:1px solid #e3bcbc; }
+  form.inline { display:inline; }
+  label { font-size:13px; font-weight:600; }
+  input[type=text], select, textarea {
+    font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:4px; background:#fff; }
+  textarea { width:100%; font-family:monospace; font-size:12.5px; }
+  button, .btn {
+    font:inherit; border:0; border-radius:5px; padding:7px 16px; cursor:pointer;
+    background:var(--accent); color:#fff; text-decoration:none; display:inline-block; }
+  button.secondary, .btn.secondary { background:#5c6470; }
+  button.danger { background:var(--err); }
+  .badge { display:inline-block; padding:2px 9px; border-radius:10px; font-size:12px; }
+  .badge.ok { background:#e6f4ea; color:var(--ok); }
+  .badge.err { background:#fbeaea; color:var(--err); }
+  .badge.info { background:#e8eef9; color:var(--accent); }
+  .bad { background:#fbeaea; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .plan { border:2px solid var(--accent); border-radius:8px; padding:14px 16px; margin-bottom:20px; background:#fbfcff; }
+  .code { font-family:monospace; background:#f0f0f4; padding:1px 6px; border-radius:4px; }
+  .small { font-size:12.5px; }
+  @media (max-width:900px){ .grid2{grid-template-columns:1fr;} }
+</style>
+</head>
+<body>
+<header><h1><a href="{{ url_for('index') }}">折页书扫描倒序校正台</a></h1></header>
+<main>
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, msg in messages %}
+      <div class="flash {{ category }}">{{ msg }}</div>
+    {% endfor %}
+  {% endwith %}
+  {% block body %}{% endblock %}
+</main>
+</body>
+</html>

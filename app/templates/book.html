@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block title %}{{ book.name }}{% endblock %}
+{% block body %}
+<p><a href="{{ url_for('index') }}">← 返回书册列表</a></p>
+<h2>{{ book.name }} <span class="muted small">{{ book.note }}</span></h2>
+
+<div class="card">
+  <form method="post" action="{{ url_for('run_solve', book_id=book.id) }}" class="inline">
+    <button type="submit">开始试算（最少倒转方案）</button>
+  </form>
+  <span class="muted small">试算只使用点击时刻的资料，并把快照随结果一并保存。</span>
+</div>
+
+<h2>拼版表（正确叠次，共 {{ sheets|length }} 张印张）</h2>
+<div class="card">
+  <form method="post" action="{{ url_for('import_csv', book_id=book.id, side='sheets') }}"
+        enctype="multipart/form-data">
+    <input type="file" name="csv_sheets" accept=".csv,text/csv">
+    <button type="submit" class="secondary">导入/替换拼版表 CSV</button>
+    <details><summary class="muted small">或粘贴 CSV</summary>
+      <textarea name="paste_sheets" rows="4"
+        placeholder="sheet_no,fl,fr,bl,br&#10;1,32,1,2,31"></textarea>
+      <button type="submit" class="secondary">提交粘贴内容</button>
+    </details>
+  </form>
+  {% if sheets %}
+  <table style="margin-top:10px">
+    <thead><tr><th>叠次</th><th>正面左</th><th>正面右</th><th>背面左</th><th>背面右</th></tr></thead>
+    <tbody>
+    {% for s in sheets %}
+      <tr><td>{{ s.sheet_no }}</td><td>{{ s.fl }}</td><td>{{ s.fr }}</td><td>{{ s.bl }}</td><td>{{ s.br }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">尚未导入。</p>{% endif %}
+</div>
+
+<h2>扫描表（实扫顺序，逐面记录）</h2>
+<div class="grid2">
+{% for side, label, rows in [('front','正面', front), ('back','背面', back)] %}
+<div class="card">
+  <h3>{{ label }}扫描 · {{ rows|length }} 面</h3>
+  <form method="post" action="{{ url_for('import_csv', book_id=book.id, side=side) }}"
+        enctype="multipart/form-data">
+    <input type="file" name="csv_{{ side }}" accept=".csv,text/csv">
+    <button type="submit" class="secondary">导入/替换</button>
+    <details><summary class="muted small">或粘贴 CSV</summary>
+      <textarea name="paste_{{ side }}" rows="4"
+        placeholder="scan_no,recognized_l,recognized_r&#10;F1,32,1"></textarea>
+      <button type="submit" class="secondary">提交粘贴内容</button>
+    </details>
+  </form>
+  {% if rows %}
+  <table style="margin-top:10px">
+    <thead><tr><th>实扫位置</th><th>扫描号</th><th>已辨左</th><th>已辨右</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td>{{ r.position }}</td>
+        <td class="code">{{ r.scan_no }}</td>
+        <td>{{ r.recognized_l if r.recognized_l is not none else '—' }}</td>
+        <td>{{ r.recognized_r if r.recognized_r is not none else '—' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">尚未导入。</p>{% endif %}
+</div>
+{% endfor %}
+</div>
+
+<h2>同张确认（正/背扫描属于同一张印张）</h2>
+<div class="card">
+  {% if front and back %}
+  <form method="post" action="{{ url_for('add_pair', book_id=book.id) }}">
+    <label>正面扫描</label>
+    <select name="front_scan_no" required>
+      {% for r in front %}<option value="{{ r.scan_no }}">{{ r.scan_no }}（第 {{ r.position }} 面）</option>{% endfor %}
+    </select>
+    <label>背面扫描</label>
+    <select name="back_scan_no" required>
+      {% for r in back %}<option value="{{ r.scan_no }}">{{ r.scan_no }}（第 {{ r.position }} 面）</option>{% endfor %}
+    </select>
+    <button type="submit">确认同张</button>
+  </form>
+  <p class="muted small">若新确认会导致无校正方案，系统将退回该确认且不保存，原试算结果继续有效。</p>
+  {% else %}<p class="muted">需先导入正、背扫描表。</p>{% endif %}
+
+  {% if pairs %}
+  <table style="margin-top:10px">
+    <thead><tr><th>#</th><th>正面扫描号</th><th>背面扫描号</th><th>确认时间</th></tr></thead>
+    <tbody>
+    {% for p in pairs %}
+      <tr><td>{{ p.id }}</td><td class="code">{{ p.front_scan_no }}</td>
+          <td class="code">{{ p.back_scan_no }}</td><td>{{ p.created_at }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted small">暂无确认。</p>{% endif %}
+</div>
+
+<h2>历史试算结果</h2>
+<div class="card">
+{% if runs %}
+<table>
+  <thead><tr><th>#</th><th>时间</th><th>确认数</th><th>结论</th><th>最少倒转</th><th>操作</th></tr></thead>
+  <tbody>
+  {% for r in runs %}
+    <tr>
+      <td>{{ r.id }}</td><td>{{ r.created_at }}</td><td>{{ r.pair_count }}</td>
+      <td>
+        {% if r.feasible %}<span class="badge ok">有解</span>
+        {% else %}<span class="badge err">无解</span>{% endif %}
+      </td>
+      <td>{{ r.optimal_cost if r.optimal_cost is not none else '—' }}</td>
+      <td><a class="btn secondary" href="{{ url_for('run_detail', book_id=book.id, run_id=r.id) }}">查看</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p class="muted">尚未试算。</p>{% endif %}
+</div>
+{% endblock %}

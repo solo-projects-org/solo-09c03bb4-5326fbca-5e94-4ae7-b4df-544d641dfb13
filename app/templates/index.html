@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block body %}
+<h2>书册列表</h2>
+<div class="card">
+  <form method="post" action="{{ url_for('create_book') }}">
+    <label>新书册名称</label>
+    <input type="text" name="name" size="28" required>
+    <label>备注</label>
+    <input type="text" name="note" size="40">
+    <button type="submit">创建书册</button>
+  </form>
+  <form method="post" action="{{ url_for('create_sample') }}" class="inline" style="margin-left:12px">
+    <button type="submit" class="secondary">载入试跑样例（8 印张）</button>
+  </form>
+</div>
+
+{% if books %}
+<table>
+  <thead><tr><th>ID</th><th>名称</th><th>备注</th><th>创建时间</th><th>操作</th></tr></thead>
+  <tbody>
+  {% for b in books %}
+    <tr>
+      <td>{{ b.id }}</td>
+      <td class="l"><a href="{{ url_for('book_detail', book_id=b.id) }}">{{ b.name }}</a></td>
+      <td class="l muted">{{ b.note }}</td>
+      <td>{{ b.created_at }}</td>
+      <td><a class="btn" href="{{ url_for('book_detail', book_id=b.id) }}">打开</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">还没有书册。可先点“载入试跑样例”快速体验。</p>
+{% endif %}
+
+<div class="card small muted">
+CSV 格式：拼版表列为 <span class="code">sheet_no,fl,fr,bl,br</span>（印张号、正面左/右、背面左/右页码，至多 80 行）；
+扫描表列为 <span class="code">scan_no,recognized_l,recognized_r</span>（扫描号、已辨左/右页码，未辨留空）。
+表头亦支持中文（印张号/正面左/正面右/背面左/背面右、扫描号/已辨左/已辨右）。
+</div>
+{% endblock %}

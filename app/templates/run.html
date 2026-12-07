@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}试算 #{{ run.id }}{% endblock %}
+{% block body %}
+<p><a href="{{ url_for('book_detail', book_id=book.id) }}">← 返回《{{ book.name }}》</a></p>
+<h2>试算结果 #{{ run.id }}
+  <span class="muted small">生成于 {{ run.created_at }} ｜ 起算时同张确认 {{ run.pair_count }} 条</span>
+</h2>
+
+{% if not result.feasible %}
+<div class="card">
+  <span class="badge err">无可行方案</span>
+  <p>{{ result.reason }}</p>
+  <p class="muted small">本结果基于起算时刻快照；若此结果由确认退回流程触发，确认并未落库，此前的结果照常可用。</p>
+</div>
+{% else %}
+<div class="card">
+  <p>
+    <span class="badge ok">有解</span>
+    最少倒转次数：<strong>{{ result.optimal_cost }}</strong>
+    （保持原序计 0，每侧倒转一个连续段计 1，正背两侧合计）
+  </p>
+  {% if result.unique %}
+    <p class="muted small">最优方案唯一。</p>
+  {% else %}
+    <p class="badge info">最优方案不唯一</p>
+    <p class="muted small">共找到 {{ result.plan_count_available }} 个最优方案，下面给出两种具体方案供人工翻检；
+      系统暂不自动下发校正清单。</p>
+  {% endif %}
+</div>
+
+{% for plan in result.plans %}
+<div class="plan">
+  <h3>方案 {{ loop.index }}（总倒转 {{ plan.total_cost }} 次）</h3>
+  <p>
+    <span class="badge info">正面：{{ plan.front.action }}</span>
+    <span class="badge info" style="margin-left:8px">背面：{{ plan.back.action }}</span>
+  </p>
+  <div class="grid2">
+  {% for side_label, side in [('正面校正后序列', plan.front), ('背面校正后序列', plan.back)] %}
+    <div>
+      <h3>{{ side_label }}</h3>
+      <table>
+        <thead><tr>
+          <th>校正后叠次</th><th>扫描号</th><th>已辨左</th><th>拼版左</th>
+          <th>已辨右</th><th>拼版右</th><th>核对</th>
+        </tr></thead>
+        <tbody>
+        {% for row in side.rows %}
+          <tr class="{{ '' if (row.l_ok and row.r_ok) else 'bad' }}">
+            <td>{{ row.position }}</td>
+            <td class="code">{{ row.scan_no }}</td>
+            <td>{{ row.recognized_l if row.recognized_l is not none else '—' }}</td>
+            <td>{{ row.target_l }}</td>
+            <td>{{ row.recognized_r if row.recognized_r is not none else '—' }}</td>
+            <td>{{ row.target_r }}</td>
+            <td>
+              {% if row.l_ok and row.r_ok %}<span class="badge ok">对上</span>
+              {% else %}<span class="badge err">不符</span>{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endfor %}
+  </div>
+</div>
+{% endfor %}
+
+<details class="card">
+  <summary class="muted small">查看起算时资料快照（确认数据以此为准）</summary>
+  <pre class="small">{{ snapshot | tojson(indent=2) }}</pre>
+</details>
+{% endif %}
+{% endblock %}
